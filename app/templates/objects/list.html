@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ obj_type }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h5><i class="bi bi-list-ul"></i> {{ obj_type }}</h5>
+    <a href="/objects/{{ obj_type }}/new" class="btn btn-primary btn-sm">
+        <i class="bi bi-plus-circle"></i> New {{ obj_type }}
+    </a>
+</div>
+<div class="card p-3">
+    <div class="table-responsive">
+        <table class="table table-sm table-hover" id="obj-table">
+            <thead><tr id="table-header"></tr></thead>
+            <tbody id="table-body">
+                <tr><td colspan="10" class="text-center text-muted">Loading...</td></tr>
+            </tbody>
+        </table>
+    </div>
+    <nav>
+        <ul class="pagination pagination-sm" id="pagination"></ul>
+    </nav>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const objType = "{{ obj_type }}";
+const columns = ['name','status','created_at'];
+
+fetch(`/api/objects/types/${objType}/schema`).then(r=>r.json()).then(schema => {
+    const hdr = document.getElementById('table-header');
+    const cols = schema.properties.filter(p => !['id','created_at','updated_at','context_snapshot'].includes(p)).slice(0, 6);
+    cols.forEach(c => { hdr.innerHTML += `<th>${c}</th>`; });
+    hdr.innerHTML += '<th>Actions</th>';
+
+    let offset = 0;
+    const limit = 20;
+
+    function loadPage(off) {
+        fetch(`/api/objects/${objType}?limit=${limit}&offset=${off}`).then(r=>r.json()).then(data => {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            if (!data.items || data.items.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted">No data. Create via API or initialize a simulation scenario.</td></tr>';
+                return;
+            }
+            data.items.forEach(item => {
+                let row = '<tr>';
+                cols.forEach(c => {
+                    let val = item[c] !== undefined && item[c] !== null ? item[c] : '-';
+                    if (typeof val === 'string' && val.length > 40) val = val.substring(0, 40) + '...';
+                    row += `<td><small>${val}</small></td>`;
+                });
+                row += `<td>
+                    <a href="/objects/${objType}/${item.id}" class="btn btn-sm btn-outline-info"><i class="bi bi-eye"></i></a>
+                    <button class="btn btn-sm btn-outline-danger" onclick="deleteObj('${item.id}')"><i class="bi bi-trash"></i></button>
+                </td></tr>`;
+                tbody.innerHTML += row;
+            });
+
+            const pag = document.getElementById('pagination');
+            pag.innerHTML = '';
+            const total = data.total;
+            const pages = Math.ceil(total / limit);
+            for (let i = 0; i < pages && i < 10; i++) {
+                pag.innerHTML += `<li class="page-item ${i*limit===off?'active':''}">
+                    <a class="page-link" href="#" onclick="loadPage(${i*limit});return false;">${i+1}</a></li>`;
+            }
+        });
+    }
+    loadPage(0);
+
+    window.deleteObj = function(id) {
+        if (!confirm('Delete this object?')) return;
+        fetch(`/api/objects/${objType}/${id}`, {method:'DELETE'}).then(r=> {
+            if (r.ok) loadPage(0);
+            else alert('Delete failed');
+        });
+    };
+    window.loadPage = loadPage;
+});
+</script>
+{% endblock %}

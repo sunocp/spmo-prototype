@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}{{ obj_type }} Detail{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h5><i class="bi bi-info-circle"></i> {{ obj_type }} / <span id="obj-name">Loading...</span></h5>
+    <div>
+        <a href="/objects/{{ obj_type }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Back</a>
+        <button class="btn btn-sm btn-outline-danger" id="btn-delete"><i class="bi bi-trash"></i> Delete</button>
+    </div>
+</div>
+<div class="row">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Properties</h6>
+            <div id="obj-props"><p class="text-muted">Loading...</p></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Relationships</h6>
+            <div id="obj-links"><p class="text-muted">Loading...</p></div>
+        </div>
+    </div>
+</div>
+<div class="row mt-3">
+    <div class="col-md-12">
+        <div class="card p-3">
+            <h6>Subgraph (depth=2)</h6>
+            <div id="subcy" style="width:100%;height:400px;background:#fff;border-radius:8px;border:1px solid #dee2e6;"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+<script>
+const objType = "{{ obj_type }}";
+const objId = "{{ obj_id }}";
+const COLORS = {
+    StrategicObjective:'#c0392b',Project:'#2980b9',OrganizationalCapability:'#27ae60',
+    Deliverable:'#8e44ad',Stakeholder:'#f39c12',Resource:'#16a085',
+    ValueOutcome:'#d35400',StrategicRisk:'#e74c3c',DecisionEvent:'#7f8c8d'
+};
+
+fetch(`/api/objects/${objType}/${objId}?detail=true`).then(r=>r.json()).then(data => {
+    document.getElementById('obj-name').textContent = data.name || objId;
+    let html = '<table class="table table-sm">';
+    const skip = new Set(['_links']);
+    Object.entries(data).forEach(([k,v]) => {
+        if (skip.has(k)) return;
+        html += `<tr><td class="text-muted">${k}</td><td>${v !== null && v !== undefined ? v : '-'}</td></tr>`;
+    });
+    html += '</table>';
+    document.getElementById('obj-props').innerHTML = html;
+
+    if (data._links && data._links.length > 0) {
+        let lhtml = '<table class="table table-sm">';
+        data._links.forEach(l => {
+            const dir = l.source_id === objId ? '→' : '←';
+            lhtml += `<tr><td><small>${l.source_name} ${dir} <strong>${l.type}</strong> ${dir} ${l.target_name}</strong></small></td></tr>`;
+        });
+        lhtml += '</table>';
+        document.getElementById('obj-links').innerHTML = lhtml;
+    } else {
+        document.getElementById('obj-links').innerHTML = '<p class="text-muted">No relationships</p>';
+    }
+});
+
+fetch(`/api/links/subgraph/${objId}?depth=2`).then(r=>r.json()).then(data => {
+    const elements = [];
+    const nodeSet = new Set();
+    data.nodes.forEach(n => {
+        if (!nodeSet.has(n.id)) {
+            nodeSet.add(n.id);
+            elements.push({ data: { id: n.id, label: n.name||n.id, type: n.type, color: COLORS[n.type]||'#666' }});
+        }
+    });
+    data.edges.forEach(e => {
+        elements.push({ data: { id: e.source_id+'-'+e.target_id, source: e.source_id, target: e.target_id, label: e.type }});
+    });
+    cytoscape({
+        container: document.getElementById('subcy'),
+        elements: elements,
+        style: [
+            { selector: 'node', style: { 'background-color': 'data(color)', 'label': 'data(label)', 'font-size': '10px', 'text-valign': 'bottom', 'width': 25, 'height': 25 }},
+            { selector: 'edge', style: { 'width': 2, 'line-color': '#aaa', 'target-arrow-color': '#aaa', 'target-arrow-shape': 'triangle', 'curve-style': 'bezier', 'label': 'data(label)', 'font-size': '7px', 'text-rotation': 'autorotate' }},
+        ],
+        layout: { name: 'cose', padding: 20, animate: true },
+    });
+});
+
+document.getElementById('btn-delete').onclick = () => {
+    if (!confirm('Delete this object and all its relationships?')) return;
+    fetch(`/api/objects/${objType}/${objId}`, {method:'DELETE'}).then(r => {
+        if (r.ok) window.location.href = `/objects/${objType}`;
+        else alert('Delete failed');
+    });
+};
+</script>
+{% endblock %}

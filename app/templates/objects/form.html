@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}New {{ obj_type }}{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h5><i class="bi bi-plus-circle"></i> New {{ obj_type }}</h5>
+    <a href="/objects/{{ obj_type }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left"></i> Back</a>
+</div>
+<div class="card p-3">
+    <form id="create-form">
+        <div id="form-fields"></div>
+        <button type="submit" class="btn btn-primary mt-3"><i class="bi bi-check"></i> Create</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const objType = "{{ obj_type }}";
+fetch(`/api/objects/types/${objType}/schema`).then(r=>r.json()).then(schema => {
+    const fields = document.getElementById('form-fields');
+    const skip = new Set(['created_at','updated_at']);
+    schema.properties.forEach(p => {
+        if (skip.has(p)) return;
+        const req = schema.required.includes(p);
+        const def = schema.defaults[p];
+        let inputType = 'text';
+        if (p.includes('date') || p.includes('timestamp')) inputType = 'datetime-local';
+        else if (typeof def === 'number') inputType = 'number';
+        fields.innerHTML += `
+            <div class="mb-2">
+                <label class="form-label"><small>${p} ${req?'<span class="text-danger">*</span>':''}</small></label>
+                <input type="${inputType}" class="form-control form-control-sm" name="${p}"
+                    ${req?'required':''} ${def!==undefined?'value="'+def+'"':''} step="any">
+            </div>`;
+    });
+});
+
+document.getElementById('create-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const data = {};
+    new FormData(e.target).forEach((v,k) => { data[k] = v; });
+    const resp = await fetch(`/api/objects/${objType}`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(data),
+    });
+    if (resp.ok) {
+        const result = await resp.json();
+        window.location.href = `/objects/${objType}/${result.id}`;
+    } else {
+        const err = await resp.json();
+        alert('Error: ' + (err.error || 'Unknown error'));
+    }
+};
+</script>
+{% endblock %}

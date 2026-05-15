@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+{% block title %}Simulation{% endblock %}
+{% block content %}
+<div class="row mb-3">
+    <div class="col"><h5><i class="bi bi-play-circle"></i> SOIM Dynamics Simulation</h5>
+        <p class="text-muted">Strategic-Execution Impedance Mismatch Simulator</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>1. Initialize Scenario</h6>
+            <div class="mb-2">
+                <select class="form-select form-select-sm" id="scenario-select">
+                    <option value="enterprise">Enterprise (Tech Company)</option>
+                    <option value="government">Government Agency</option>
+                    <option value="nonprofit">Non-profit Organization</option>
+                </select>
+            </div>
+            <button class="btn btn-primary btn-sm w-100" onclick="initScenario()">
+                <i class="bi bi-arrow-right-circle"></i> Initialize
+            </button>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>2. SOIM Parameters</h6>
+            <div class="mb-1"><small>Confidence Decay (tau_decay): <span id="decay-val">0.05</span></small>
+                <input type="range" class="form-range" id="tau-decay" min="0.01" max="0.2" step="0.01" value="0.05"></div>
+            <div class="mb-1"><small>Strategy Drift Rate: <span id="drift-val">0.2</span></small>
+                <input type="range" class="form-range" id="tau-drift" min="0" max="1" step="0.05" value="0.2"></div>
+            <div class="mb-2"><small>Decision Fault Delay: <span id="fault-val">2</span></small>
+                <input type="range" class="form-range" id="tau-fault" min="1" max="5" step="1" value="2"></div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>3. Run Simulation</h6>
+            <div class="d-grid gap-2">
+                <button class="btn btn-success btn-sm" onclick="stepOnce()">
+                    <i class="bi bi-skip-forward"></i> Step (1 Quarter)
+                </button>
+                <button class="btn btn-warning btn-sm" onclick="runMulti(10)">
+                    <i class="bi bi-fast-forward"></i> Run 10 Steps
+                </button>
+                <button class="btn btn-info btn-sm" onclick="runComparison()">
+                    <i class="bi bi-bar-chart-line"></i> Compare Conditions
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-8">
+        <div class="card p-3">
+            <h6>Alignment Score Over Time</h6>
+            <canvas id="history-chart" height="300"></canvas>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card p-3">
+            <h6>Current State</h6>
+            <div id="sim-status"><p class="text-muted">Initialize a scenario first</p></div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4" id="comparison-row" style="display:none;">
+    <div class="col-md-12">
+        <div class="card p-3">
+            <h6>Comparison: No SPMO vs SPMO Only vs SPMO+AI</h6>
+            <canvas id="comparison-chart" height="250"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card p-3">
+            <h6>SOIM Event Log</h6>
+            <div id="event-log" style="max-height:300px;overflow-y:auto;font-family:monospace;font-size:12px;">
+                <p class="text-muted">Events will appear here...</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+let simId = null;
+let historyChart = null;
+let compChart = null;
+let alignmentHistory = [];
+
+document.getElementById('tau-decay').oninput = e => document.getElementById('decay-val').textContent = e.target.value;
+document.getElementById('tau-drift').oninput = e => document.getElementById('drift-val').textContent = e.target.value;
+document.getElementById('tau-fault').oninput = e => document.getElementById('fault-val').textContent = e.target.value;
+
+function getParams() {
+    return {
+        tau_decay: parseFloat(document.getElementById('tau-decay').value),
+        tau_drift: parseFloat(document.getElementById('tau-drift').value),
+        tau_fault: parseInt(document.getElementById('tau-fault').value),
+    };
+}
+
+function addLog(msg) {
+    const log = document.getElementById('event-log');
+    const time = new Date().toLocaleTimeString();
+    log.innerHTML = `<div>[${time}] ${msg}</div>` + log.innerHTML;
+}
+
+async function initScenario() {
+    const scenario = document.getElementById('scenario-select').value;
+    addLog(`Initializing scenario: <strong>${scenario}</strong>...`);
+    try {
+        const resp = await fetch('/api/simulation/init', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({scenario}),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            simId = data.sim_id;
+            alignmentHistory = [];
+            addLog(`Initialized: ${data.name} (${data.created.objectives} objectives, ${data.created.projects} projects, ${data.created.links} links)`);
+            updateStatus(data);
+        } else {
+            addLog(`Error: ${data.error}`);
+        }
+    } catch(e) { addLog(`Error: ${e.message}`); }
+}
+
+async function stepOnce() {
+    if (!simId) { alert('Initialize a scenario first'); return; }
+    try {
+        const resp = await fetch('/api/simulation/step', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({sim_id: simId, params: getParams()}),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            alignmentHistory.push(data.current_scores.global_alignment);
+            updateHistoryChart();
+            updateStatus(data);
+            const s = data.soim;
+            addLog(`Step ${data.step}: alignment=${data.current_scores.global_alignment.toFixed(4)}, gap=${data.current_scores.avg_capability_gap.toFixed(4)}`);
+            if (s.semantic_decay.links_decayed > 0) addLog(`  Decay: ${s.semantic_decay.links_decayed} links decayed (tau=${s.semantic_decay.tau_decay})`);
+            if (s.dynamic_drift.drift_events.length > 0) s.dynamic_drift.drift_events.forEach(e => addLog(`  Drift: ${e.objective_id} priority Δ=${e.priority_delta}`));
+            if (s.decision_fault.budget_events.length > 0) addLog(`  Fault: ${s.decision_fault.budget_events.length} budget events`);
+        } else { addLog(`Error: ${data.error}`); }
+    } catch(e) { addLog(`Error: ${e.message}`); }
+}
+
+async function runMulti(steps) {
+    if (!simId) { alert('Initialize first'); return; }
+    addLog(`Running ${steps} steps...`);
+    try {
+        const resp = await fetch('/api/simulation/run', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({sim_id: simId, steps, params: getParams()}),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            data.results.forEach(r => {
+                alignmentHistory.push(r.current_scores.global_alignment);
+                addLog(`Step ${r.step}: alignment=${r.current_scores.global_alignment.toFixed(4)}`);
+            });
+            updateHistoryChart();
+            if (data.results.length > 0) updateStatus(data.results[data.results.length-1]);
+            addLog(`Completed ${data.total_steps} steps`);
+        } else { addLog(`Error: ${data.error}`); }
+    } catch(e) { addLog(`Error: ${e.message}`); }
+}
+
+async function runComparison() {
+    if (!simId) { alert('Initialize first'); return; }
+    try {
+        const resp = await fetch('/api/simulation/compare', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({sim_id: simId, steps: 20}),
+        });
+        const data = await resp.json();
+        if (resp.ok) {
+            document.getElementById('comparison-row').style.display = '';
+            const labels = Array.from({length: data.steps}, (_,i) => `Q${i+1}`);
+            if (compChart) compChart.destroy();
+            compChart = new Chart(document.getElementById('comparison-chart'), {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'No SPMO (intuition)', data: data.conditions.no_spmo, borderColor: '#e74c3c', borderDash: [5,5] },
+                        { label: 'SPMO Only', data: data.conditions.spmo_only, borderColor: '#2980b9' },
+                        { label: 'SPMO + AI (L1-L4)', data: data.conditions.spmo_ai, borderColor: '#27ae60', borderWidth: 3 },
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 1, title: { display: true, text: 'Alignment Score' } } } }
+            });
+            addLog(`Comparison complete: 20 steps, 3 conditions`);
+        } else { addLog(`Error: ${data.error}`); }
+    } catch(e) { addLog(`Error: ${e.message}`); }
+}
+
+function updateHistoryChart() {
+    if (historyChart) historyChart.destroy();
+    historyChart = new Chart(document.getElementById('history-chart'), {
+        type: 'line',
+        data: {
+            labels: alignmentHistory.map((_,i) => `Q${i+1}`),
+            datasets: [{
+                label: 'Global Alignment Score',
+                data: alignmentHistory,
+                borderColor: '#2c5f8a', backgroundColor: 'rgba(44,95,138,0.1)',
+                fill: true, tension: 0.3,
+            }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 1 } } }
+    });
+}
+
+function updateStatus(data) {
+    const scores = data.current_scores || {};
+    document.getElementById('sim-status').innerHTML = `
+        <div class="mb-2"><small class="text-muted">Simulation ID:</small><br><code>${simId || '-'}</code></div>
+        <div class="mb-2"><small class="text-muted">Step:</small> <strong>${data.step || 0}</strong></div>
+        <div class="mb-2"><small class="text-muted">Global Alignment:</small>
+            <strong class="${(scores.global_alignment||0) >= 0.5 ? 'text-success' : 'text-danger'}">${(scores.global_alignment||0).toFixed(4)}</strong></div>
+        <div class="mb-2"><small class="text-muted">Avg Capability Gap:</small>
+            <strong>${(scores.avg_capability_gap||0).toFixed(4)}</strong></div>
+    `;
+}
+</script>
+{% endblock %}

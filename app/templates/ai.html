@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}AI Layer{% endblock %}
+{% block content %}
+<div class="row mb-3">
+    <div class="col"><h5><i class="bi bi-robot"></i> AI Enhancement Layer (L1-L4)</h5>
+        <p class="text-muted">Five-Level AI Spectrum: Perception → Structuring → Reasoning → Recommendation</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>L1: Natural Language Query</h6>
+            <p><small class="text-muted">Ask questions about your SSIL in natural language</small></p>
+            <div class="input-group mb-2">
+                <input type="text" class="form-control form-control-sm" id="nl-query"
+                    placeholder='e.g. "Which projects contribute to market leadership?"'>
+                <button class="btn btn-primary btn-sm" onclick="nlQuery()"><i class="bi bi-search"></i></button>
+            </div>
+            <div id="nl-result"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>L2: Semantic Annotation</h6>
+            <p><small class="text-muted">Paste strategic text to detect SPMO entities</small></p>
+            <textarea class="form-control form-control-sm mb-2" id="annotate-text" rows="3"
+                placeholder="Paste strategic planning text here..."></textarea>
+            <button class="btn btn-primary btn-sm" onclick="annotate()"><i class="bi bi-tag"></i> Annotate</button>
+            <div id="annotate-result" class="mt-2"></div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>L3: Anomaly Detection</h6>
+            <p><small class="text-muted">Detect structural anomalies in your SSIL graph</small></p>
+            <button class="btn btn-warning btn-sm" onclick="detectAnomalies()">
+                <i class="bi bi-exclamation-triangle"></i> Scan for Anomalies
+            </button>
+            <div id="anomaly-result" class="mt-3"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>L4: Decision Recommendation</h6>
+            <p><small class="text-muted">AI-generated strategic recommendations (advisory only)</small></p>
+            <select class="form-select form-select-sm mb-2" id="rec-context">
+                <option value="portfolio_optimization">Portfolio Optimization</option>
+                <option value="risk_mitigation">Risk Mitigation</option>
+                <option value="capability_building">Capability Building</option>
+            </select>
+            <button class="btn btn-success btn-sm" onclick="recommend()">
+                <i class="bi bi-lightbulb"></i> Get Recommendations
+            </button>
+            <div id="rec-result" class="mt-3"></div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card p-3">
+            <h6>AI Spectrum Levels</h6>
+            <table class="table table-sm">
+                <thead><tr><th>Level</th><th>Function</th><th>Description</th><th>Status</th></tr></thead>
+                <tbody>
+                    <tr><td><span class="badge bg-success">L1</span></td><td>Perception Enhancement</td><td>NL query → Cypher generation</td><td>Active</td></tr>
+                    <tr><td><span class="badge bg-info">L2</span></td><td>Semantic Structuring</td><td>Text → SSIL entity mapping</td><td>Active</td></tr>
+                    <tr><td><span class="badge bg-warning">L3</span></td><td>Analytical Reasoning</td><td>Anomaly detection & pattern recognition</td><td>Active</td></tr>
+                    <tr><td><span class="badge bg-primary">L4</span></td><td>Decision Assistance</td><td>Recommendation generation (advisory)</td><td>Active (Mock)</td></tr>
+                    <tr class="table-danger"><td><span class="badge bg-danger">Red Line</span></td><td>Decision Replacement</td><td>AI autonomous strategic decisions</td><td>Blocked by Design</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function nlQuery() {
+    const q = document.getElementById('nl-query').value.trim();
+    if (!q) return;
+    document.getElementById('nl-result').innerHTML = '<small class="text-muted">Processing...</small>';
+    const resp = await fetch('/api/ai/query', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({query: q}),
+    });
+    const data = await resp.json();
+    let html = `<div class="mt-2"><small><strong>Generated Cypher:</strong></small><br>
+        <code class="d-block p-2 bg-light rounded" style="font-size:11px;white-space:pre-wrap;">${data.generated_cypher}</code></div>`;
+    if (data.results && data.results.length > 0) {
+        html += '<table class="table table-sm mt-2"><thead><tr>';
+        Object.keys(data.results[0]).forEach(k => html += `<th>${k}</th>`);
+        html += '</tr></thead><tbody>';
+        data.results.forEach(r => {
+            html += '<tr>';
+            Object.values(r).forEach(v => html += `<td><small>${v !== null ? v : '-'}</small></td>`);
+            html += '</tr>';
+        });
+        html += '</tbody></table>';
+        html += `<small class="text-muted">${data.count} results</small>`;
+    } else {
+        html += '<p class="text-muted mt-2">No results found</p>';
+    }
+    document.getElementById('nl-result').innerHTML = html;
+}
+
+document.getElementById('nl-query').addEventListener('keydown', e => { if (e.key === 'Enter') nlQuery(); });
+
+async function annotate() {
+    const text = document.getElementById('annotate-text').value.trim();
+    if (!text) return;
+    const resp = await fetch('/api/ai/annotate', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({text}),
+    });
+    const data = await resp.json();
+    let html = `<div class="mt-2"><small class="text-muted">${data.annotation_count} annotations found</small>`;
+    if (data.detected_objects.length > 0) {
+        html += '<div class="mt-1"><small><strong>Detected Objects:</strong></small><br>';
+        data.detected_objects.forEach(o => html += `<span class="badge bg-info me-1">${o.type} (${o.keyword})</span>`);
+        html += '</div>';
+    }
+    if (data.detected_links.length > 0) {
+        html += '<div class="mt-1"><small><strong>Detected Links:</strong></small><br>';
+        data.detected_links.forEach(l => html += `<span class="badge bg-warning me-1">${l.type} (${l.keyword})</span>`);
+        html += '</div>';
+    }
+    if (data.existing_node_matches.length > 0) {
+        html += '<div class="mt-1"><small><strong>Existing Nodes Matched:</strong></small><br>';
+        data.existing_node_matches.forEach(n => html += `<span class="badge bg-success me-1">${n.type}: ${n.name}</span>`);
+        html += '</div>';
+    }
+    html += '</div>';
+    document.getElementById('annotate-result').innerHTML = html;
+}
+
+async function detectAnomalies() {
+    document.getElementById('anomaly-result').innerHTML = '<small class="text-muted">Scanning...</small>';
+    const resp = await fetch('/api/ai/detect-anomalies', { method: 'POST' });
+    const data = await resp.json();
+    let html = `<div class="alert ${data.anomaly_count > 0 ? 'alert-warning' : 'alert-success'}">
+        <strong>${data.anomaly_count}</strong> anomalies detected
+        (${data.by_severity.critical} critical, ${data.by_severity.high} high, ${data.by_severity.medium} medium)
+    </div>`;
+    if (data.anomalies.length > 0) {
+        html += '<div style="max-height:200px;overflow-y:auto;">';
+        data.anomalies.forEach(a => {
+            const badge = a.severity === 'critical' ? 'danger' : a.severity === 'high' ? 'warning' : 'info';
+            html += `<div class="mb-1"><span class="badge bg-${badge}">${a.severity}</span>
+                <span class="badge bg-secondary">${a.type}</span>
+                <small>${a.description}</small></div>`;
+        });
+        html += '</div>';
+    }
+    document.getElementById('anomaly-result').innerHTML = html;
+}
+
+async function recommend() {
+    document.getElementById('rec-result').innerHTML = '<small class="text-muted">Analyzing...</small>';
+    const resp = await fetch('/api/ai/recommend', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({context: document.getElementById('rec-context').value}),
+    });
+    const data = await resp.json();
+    let html = `<div class="alert alert-info">
+        <strong>${data.recommendation_count}</strong> recommendations generated
+        <br><small class="text-muted">${data.disclaimer}</small>
+    </div>`;
+    if (data.recommendations.length > 0) {
+        data.recommendations.forEach(r => {
+            html += `<div class="card p-2 mb-2">
+                <div><span class="badge bg-primary">${r.action}</span>
+                <strong>${r.target}</strong></div>
+                <small class="text-muted">${r.rationale}</small>
+                <div><small>Confidence: ${(r.confidence*100).toFixed(0)}% | Layer: ${r.layer}</small></div>
+            </div>`;
+        });
+    }
+    document.getElementById('rec-result').innerHTML = html;
+}
+</script>
+{% endblock %}

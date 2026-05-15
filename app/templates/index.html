@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="row mb-4">
+    <div class="col">
+        <h4><i class="bi bi-speedometer2"></i> SPMO Dashboard - Strategic Semantic Intermediate Layer</h4>
+        <p class="text-muted">面向组织战略的项目管理本体论原型系统</p>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="stat-value" id="total-objects">-</div>
+            <div class="stat-label">Total Objects (9 Types)</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="stat-value" id="total-links">-</div>
+            <div class="stat-label">Total Links (9 Types)</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="stat-value" id="alignment-score">-</div>
+            <div class="stat-label">Global Alignment Score</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card stat-card">
+            <div class="stat-value" id="capability-gap">-</div>
+            <div class="stat-label">Avg Capability Gap</div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Object Distribution</h6>
+            <div id="obj-chart" style="height:300px;"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Link Distribution</h6>
+            <div id="link-chart" style="height:300px;"></div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-12">
+        <div class="card p-3">
+            <h6>Object Type Summary</h6>
+            <table class="table table-sm">
+                <thead><tr><th>Type</th><th>Count</th><th>Action</th></tr></thead>
+                <tbody>
+                {% for t, cnt in obj_stats.items() %}
+                <tr>
+                    <td><a href="/objects/{{ t }}">{{ t }}</a></td>
+                    <td>{{ cnt }}</td>
+                    <td><a href="/objects/{{ t }}/new" class="btn btn-sm btn-outline-primary">+ New</a></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+const objStats = {{ obj_stats | tojson }};
+const linkStats = {{ link_stats | tojson }};
+
+document.getElementById('total-objects').textContent =
+    Object.values(objStats).reduce((a,b) => a+b, 0);
+document.getElementById('total-links').textContent =
+    Object.values(linkStats).reduce((a,b) => a+b, 0);
+
+const objColors = [
+    '#1a3a5c','#2c5f8a','#3498db','#27ae60','#f39c12','#e74c3c','#9b59b6','#1abc9c','#e67e22'
+];
+new Chart(document.getElementById('obj-chart'), {
+    type: 'doughnut',
+    data: {
+        labels: Object.keys(objStats),
+        datasets: [{ data: Object.values(objStats), backgroundColor: objColors }]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { boxWidth: 12, font: { size: 10 } } } } }
+});
+
+fetch('/api/analytics/dashboard').then(r=>r.json()).then(d => {
+    if (d.alignment) {
+        document.getElementById('alignment-score').textContent =
+            (d.alignment.global_score || 0).toFixed(3);
+    }
+    if (d.capabilities) {
+        document.getElementById('capability-gap').textContent =
+            (d.capabilities.avg_gap || 0).toFixed(3);
+    }
+});
+</script>
+{% endblock %}

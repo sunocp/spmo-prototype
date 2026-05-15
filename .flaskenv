@@ -1,0 +1,9 @@
+FLASK_APP=app:create_app
+FLASK_ENV=development
+FLASK_DEBUG=1
+NEO4J_URI=bolt://neo4j:7687
+NEO4J_USER=neo4j
+NEO4J_PASSWORD=spmo2026password
+NEO4J_DATABASE=neo4j
+SECRET_KEY=spmo-prototype-secret-key-2026
+OPENAI_API_KEY=your-key-here

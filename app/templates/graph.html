@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}SSIL Graph{% endblock %}
+{% block extra_css %}
+<style>
+    #cy { width: 100%; height: 700px; background: #fff; border-radius: 8px; border: 1px solid #dee2e6; }
+    .graph-controls { position: absolute; top: 80px; right: 30px; z-index: 10; }
+    .graph-controls .btn { margin: 2px; }
+    .node-info { max-height: 300px; overflow-y: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row mb-3">
+    <div class="col-md-8">
+        <h5><i class="bi bi-diagram-3"></i> SSIL Knowledge Graph Visualization</h5>
+    </div>
+    <div class="col-md-4 text-end">
+        <select id="layout-select" class="form-select form-select-sm d-inline-block" style="width:auto;">
+            <option value="cose">CoSE (Force-directed)</option>
+            <option value="breadthfirst">Breadthfirst</option>
+            <option value="concentric">Concentric</option>
+            <option value="circle">Circle</option>
+        </select>
+        <button class="btn btn-sm btn-primary" onclick="loadGraph()"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-9 position-relative">
+        <div id="cy"></div>
+        <div class="graph-controls">
+            <button class="btn btn-sm btn-outline-secondary" onclick="cy.zoom(cy.zoom()*1.2);cy.center();" title="Zoom In">
+                <i class="bi bi-zoom-in"></i></button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="cy.zoom(cy.zoom()*0.8);cy.center();" title="Zoom Out">
+                <i class="bi bi-zoom-out"></i></button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="cy.fit();" title="Fit">
+                <i class="bi bi-arrows-fullscreen"></i></button>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card p-3">
+            <h6>Node Details</h6>
+            <div id="node-info" class="node-info">
+                <p class="text-muted">Click a node to see details</p>
+            </div>
+        </div>
+        <div class="card p-3 mt-2">
+            <h6>Legend</h6>
+            <div id="legend"></div>
+        </div>
+        <div class="card p-3 mt-2">
+            <h6>Stats</h6>
+            <small id="graph-stats">Nodes: 0, Edges: 0</small>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+<script>
+const TYPE_COLORS = {
+    StrategicObjective: '#c0392b', Project: '#2980b9', OrganizationalCapability: '#27ae60',
+    Deliverable: '#8e44ad', Stakeholder: '#f39c12', Resource: '#16a085',
+    ValueOutcome: '#d35400', StrategicRisk: '#e74c3c', DecisionEvent: '#7f8c8d',
+};
+const TYPE_ICONS = {
+    StrategicObjective: '🎯', Project: '📋', OrganizationalCapability: '🔧',
+    Deliverable: '📦', Stakeholder: '👤', Resource: '💰',
+    ValueOutcome: '📊', StrategicRisk: '⚠️', DecisionEvent: '📝',
+};
+
+const legend = document.getElementById('legend');
+Object.entries(TYPE_COLORS).forEach(([t,c]) => {
+    legend.innerHTML += `<div><span style="display:inline-block;width:12px;height:12px;background:${c};border-radius:50%;margin-right:6px;"></span><small>${TYPE_ICONS[t]||''} ${t}</small></div>`;
+});
+
+let cy;
+async function loadGraph() {
+    const resp = await fetch('/api/links/graph?limit=500');
+    const data = await resp.json();
+    const elements = [];
+    const nodeSet = new Set();
+    data.nodes.forEach(n => {
+        if (!nodeSet.has(n.id)) {
+            nodeSet.add(n.id);
+            elements.push({
+                data: {
+                    id: n.id, label: (TYPE_ICONS[n.type]||'') + ' ' + (n.name||n.id),
+                    type: n.type, name: n.name,
+                    color: TYPE_COLORS[n.type] || '#666'
+                }
+            });
+        }
+    });
+    data.edges.forEach(e => {
+        elements.push({
+            data: {
+                id: e.source_id + '-' + e.target_id,
+                source: e.source_id, target: e.target_id,
+                label: e.type, type: e.type,
+            }
+        });
+    });
+
+    document.getElementById('graph-stats').textContent =
+        `Nodes: ${data.nodes.length}, Edges: ${data.edges.length}`;
+
+    if (cy) cy.destroy();
+    cy = cytoscape({
+        container: document.getElementById('cy'),
+        elements: elements,
+        style: [
+            { selector: 'node', style: {
+                'background-color': 'data(color)', 'label': 'data(label)',
+                'text-wrap': 'wrap', 'text-max-width': '120px',
+                'font-size': '10px', 'text-valign': 'bottom', 'text-margin-y': 3,
+                'width': 30, 'height': 30, 'border-width': 2, 'border-color': '#fff',
+            }},
+            { selector: 'node:active', style: { 'overlay-opacity': 0.1 }},
+            { selector: 'edge', style: {
+                'width': 2, 'line-color': '#aaa', 'target-arrow-color': '#aaa',
+                'target-arrow-shape': 'triangle', 'curve-style': 'bezier',
+                'label': 'data(label)', 'font-size': '8px', 'text-rotation': 'autorotate',
+                'text-opacity': 0.7, 'arrow-scale': 0.8,
+            }},
+            { selector: 'edge[type="CONTRIBUTES_TO"]', style: { 'line-color': '#e74c3c', 'target-arrow-color': '#e74c3c', 'width': 3 }},
+            { selector: 'edge[type="ENABLES"]', style: { 'line-color': '#27ae60', 'target-arrow-color': '#27ae60' }},
+            { selector: 'edge[type="REQUIRES"]', style: { 'line-color': '#f39c12', 'target-arrow-color': '#f39c12' }},
+            { selector: 'edge[type="AFFECTS"]', style: { 'line-color': '#e74c3c', 'line-style': 'dashed', 'target-arrow-color': '#e74c3c' }},
+        ],
+        layout: { name: document.getElementById('layout-select').value, padding: 30, animate: true },
+    });
+
+    cy.on('tap', 'node', async (evt) => {
+        const node = evt.target;
+        const id = node.id();
+        const type = node.data('type');
+        document.getElementById('node-info').innerHTML = '<p class="text-muted">Loading...</p>';
+        const resp = await fetch(`/api/objects/${type}/${id}?detail=true`);
+        const data = await resp.json();
+        let html = `<h6>${TYPE_ICONS[type]||''} ${type}</h6>`;
+        html += `<p><strong>${data.name || id}</strong></p>`;
+        const skip = new Set(['id','name','_links','created_at','updated_at']);
+        Object.entries(data).forEach(([k,v]) => {
+            if (!skip.has(k) && v !== null && v !== undefined) {
+                html += `<div><small class="text-muted">${k}:</small> <small>${v}</small></div>`;
+            }
+        });
+        if (data._links && data._links.length > 0) {
+            html += '<hr><small class="text-muted">Relationships:</small>';
+            data._links.forEach(l => {
+                const dir = l.source_id === id ? '→' : '←';
+                html += `<div><small>${l.source_name} ${dir}[${l.type}]${dir} ${l.target_name}</small></div>`;
+            });
+        }
+        document.getElementById('node-info').innerHTML = html;
+    });
+}
+loadGraph();
+document.getElementById('layout-select').addEventListener('change', () => {
+    if (cy) cy.layout({ name: document.getElementById('layout-select').value, padding: 30, animate: true }).run();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block content %}
+<div class="row mb-3">
+    <div class="col"><h5><i class="bi bi-graph-up"></i> Strategic Value Functions</h5></div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Strategic Alignment Score</h6>
+            <div id="alignment-chart" style="height:300px;"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Capability Gap Analysis</h6>
+            <div id="capability-chart" style="height:300px;"></div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Value Realization Tracker</h6>
+            <div id="realization-table"></div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card p-3">
+            <h6>Portfolio Simulation</h6>
+            <form id="sim-form">
+                <div class="mb-2">
+                    <label class="form-label"><small>Scenario</small></label>
+                    <select class="form-select form-select-sm" name="scenario">
+                        <option value="baseline">Baseline</option>
+                        <option value="optimistic">Optimistic</option>
+                        <option value="pessimistic">Pessimistic</option>
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-play"></i> Run Simulation</button>
+            </form>
+            <div id="sim-result" class="mt-3"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+fetch('/api/analytics/dashboard').then(r=>r.json()).then(data => {
+    // Alignment chart
+    if (data.alignment && data.alignment.objectives) {
+        new Chart(document.getElementById('alignment-chart'), {
+            type: 'bar',
+            data: {
+                labels: data.alignment.objectives.map(o => (o.objective_name||'').substring(0,20)),
+                datasets: [{
+                    label: 'Weighted Score',
+                    data: data.alignment.objectives.map(o => o.weighted_score),
+                    backgroundColor: '#2c5f8a',
+                }, {
+                    label: 'Alignment Gap',
+                    data: data.alignment.objectives.map(o => o.alignment_gap),
+                    backgroundColor: '#e74c3c',
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { font: { size: 9 } } } } }
+        });
+    }
+
+    // Capability chart
+    if (data.capabilities && data.capabilities.capabilities) {
+        new Chart(document.getElementById('capability-chart'), {
+            type: 'bar',
+            data: {
+                labels: data.capabilities.capabilities.map(c => (c.name||'').substring(0,20)),
+                datasets: [{
+                    label: 'Current',
+                    data: data.capabilities.capabilities.map(c => c.current || 0),
+                    backgroundColor: '#27ae60',
+                }, {
+                    label: 'Target',
+                    data: data.capabilities.capabilities.map(c => c.target || 0),
+                    backgroundColor: '#b0c4de',
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', scales: { x: { max: 1 } } }
+        });
+    }
+
+    // Realization table
+    if (data.realization && data.realization.outcomes) {
+        let html = '<table class="table table-sm"><thead><tr><th>Outcome</th><th>Expected</th><th>Actual</th><th>%</th></tr></thead><tbody>';
+        data.realization.outcomes.forEach(o => {
+            const pct = o.realization_pct || 0;
+            const cls = pct >= 80 ? 'text-success' : pct >= 50 ? 'text-warning' : 'text-danger';
+            html += `<tr><td><small>${o.name||'-'}</small></td><td>${o.expected||0}</td><td>${o.actual||0}</td><td class="${cls}">${pct.toFixed(1)}%</td></tr>`;
+        });
+        html += '</tbody></table>';
+        document.getElementById('realization-table').innerHTML = html || '<p class="text-muted">No value outcomes</p>';
+    }
+});
+
+document.getElementById('sim-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const resp = await fetch('/api/analytics/portfolio-simulation', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ scenario: fd.get('scenario'), params: {} }),
+    });
+    const data = await resp.json();
+    let html = `<div class="mt-2"><small>
+        <strong>Portfolio Value:</strong> ${data.portfolio_value?.toFixed(4)}<br>
+        <strong>Active Projects:</strong> ${data.active_projects}/${data.total_projects}<br>
+        <strong>Total Budget:</strong> ${data.active_budget?.toLocaleString()}<br>
+        <strong>ROI Estimate:</strong> ${data.roi_estimate?.toFixed(4)}
+    </small></div>`;
+    if (data.projects) {
+        html += '<table class="table table-sm mt-2"><thead><tr><th>Project</th><th>Value</th></tr></thead><tbody>';
+        data.projects.forEach(p => {
+            html += `<tr><td><small>${p.name}</small></td><td>${p.adjusted_value?.toFixed(4)}</td></tr>`;
+        });
+        html += '</tbody></table>';
+    }
+    document.getElementById('sim-result').innerHTML = html;
+};
+</script>
+{% endblock %}
